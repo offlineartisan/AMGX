@@ -2,7 +2,7 @@
 
 - **Upstream repo:** `https://github.com/NVIDIA/AMGX`
 - **Base branch:** `main` (commit `91a8413`)
-- **Scratchpad checkout:** `/home/offlineartisan/code/rattle-scratchpad/AMGX`
+- **Scratchpad checkout:** `<repo>`
 - **Local proof branch:** `rattle-opt`
 - **Effective license:** `BSD-3-Clause` (`LICENSES/BSD-3-Clause.txt`; `src/matrix_analysis.cu` and `include/matrix_analysis.h` both carry `SPDX-License-Identifier: BSD-3-Clause`; `NOTICES` covers third-party Apache-2.0 Cusb)
 - **CLA / DCO / AI policy:** No `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, or `.github/PULL_REQUEST_TEMPLATE*` in repo. No AI ban or DCO requirement found.
