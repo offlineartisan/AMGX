@@ -1,0 +1,93 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline scalar CSR structural symmetry checker mirroring AMGX's
+//! `MatrixAnalysis<T_Config>::checkSymmetry` host linear scan.
+//! Reuses `@rattle_dsp_proofs//dsp_core` (`valid_csr`, `u32_at`).
+
+/// Linear scan for `target` in `col_indices[lo..hi)`.
+#[inline(never)]
+pub fn find_col_linear(col_indices: &[u32], lo: usize, hi: usize, target: u32) -> Option<usize>
+    requires { (lo ≤ hi) × (hi ≤ length col_indices.now) }
+    ensures hit {
+        (k : ℕ) → result ≡ Some k →
+            (lo ≤ k) × (k < hi) × (specs.u32_at col_indices.now k ≡ target)
+    }
+    ensures miss {
+        result ≡ None →
+            (k : ℕ) → lo ≤ k → k < hi → specs.u32_at col_indices.now k ≢ target
+    }
+{
+    let mut kk = lo;
+    'lin_scan: while kk < hi {
+        if col_indices[kk] == target {
+            return Some(kk);
+        }
+        kk += 1;
+    }
+    None
+}
+
+/// Baseline O(nnz * avg_deg) CSR structural symmetry checker (linear scan per off-diagonal entry),
+/// matching AMGX's upstream host `checkSymmetry` structural check with exact early exit.
+#[inline(never)]
+pub fn csr_struct_sym_base(row_offsets: &[u32], col_indices: &[u32], nrows: usize) -> bool
+    requires {
+        (specs.valid_csr row_offsets.now col_indices.now (length col_indices.now) nrows nrows)
+        × (nrows < 2 ^ 32)
+    }
+    ensures yes {
+        result ≡ true → specs.mat_struct_sym row_offsets.now col_indices.now nrows
+    }
+    ensures no {
+        result ≡ false → ¬ (specs.mat_struct_sym row_offsets.now col_indices.now nrows)
+    }
+{
+    let mut i: usize = 0;
+    'base_row: while i < nrows {
+        let row_start = row_offsets[i] as usize;
+        let row_end = row_offsets[i + 1] as usize;
+        let mut jj = row_start;
+        'base_col: while jj < row_end {
+            let j = col_indices[jj] as usize;
+            if j != i {
+                let j_start = row_offsets[j] as usize;
+                let j_end = row_offsets[j + 1] as usize;
+                let target = i as u32;
+                let found = find_col_linear(col_indices, j_start, j_end, target);
+                match found {
+                    Some(_) => {}
+                    None => return false,
+                }
+            }
+            jj += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_csr_struct_sym_base()
+        panics_only_if { ⊤ }
+    {
+        // 4x4 symmetric matrix with diagonal and off-diagonal entries
+        let row_offsets: [u32; 5] = [0, 3, 6, 9, 12];
+        let col_indices: [u32; 12] = [0, 1, 3, 0, 1, 2, 1, 2, 3, 0, 2, 3];
+        assert!(csr_struct_sym_base(&row_offsets[..], &col_indices[..], 4));
+
+        // Remove (3, 0) -> asymmetric
+        let asym_ro: [u32; 5] = [0, 3, 6, 9, 11];
+        let asym_ci: [u32; 11] = [0, 1, 3, 0, 1, 2, 1, 2, 3, 2, 3];
+        assert!(!csr_struct_sym_base(&asym_ro[..], &asym_ci[..], 4));
+
+        // Empty 0x0 matrix
+        let empty_ro: [u32; 1] = [0];
+        let empty_ci: [u32; 0] = [];
+        assert!(csr_struct_sym_base(&empty_ro[..], &empty_ci[..], 0));
+    }
+}

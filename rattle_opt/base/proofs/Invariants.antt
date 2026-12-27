@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.amgx_base.crate.given use csr_struct_sym_base-given, find_col_linear-given
+from Rattle.amgx_base.specs use entry_matched, mat_struct_sym, row_struct_sym, u32_at, valid_csr
+from native.List use get_elem?, get_or
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub find_col_linear {𝓁} : find_col_linear-given {𝓁, _}
+find_col_linear = record {
+  lin_scan = λ now.
+    (now.lo ≤ now.kk)
+    × (now.kk ≤ now.hi)
+    × ((k : ℕ) → now.lo ≤ k → k < now.kk → u32_at now.col_indices.now k ≢ now.target);
+  lin_scan-measure = λ now. now.hi - now.kk;
+}
+
+abbrev pub csr_struct_sym_base {𝓁} : csr_struct_sym_base-given {𝓁, _}
+csr_struct_sym_base = record {
+  base_row = λ now.
+    (now.i ≤ now.nrows)
+    × ((r : ℕ) → r < now.i → row_struct_sym now.row_offsets.now now.col_indices.now r);
+  base_row-measure = λ now. now.nrows - now.i;
+  base_col = λ now.
+    (now.i < now.nrows)
+    × (now.row_start ≡ u32_at now.row_offsets.now now.i)
+    × (now.row_end ≡ u32_at now.row_offsets.now (now.i + 1))
+    × (now.row_start ≤ now.jj)
+    × (now.jj ≤ now.row_end)
+    × ((r : ℕ) → r < now.i → row_struct_sym now.row_offsets.now now.col_indices.now r)
+    × ((p : ℕ) → now.row_start ≤ p → p < now.jj → entry_matched now.row_offsets.now now.col_indices.now now.i p);
+  base_col-measure = λ now. now.row_end - now.jj;
+}

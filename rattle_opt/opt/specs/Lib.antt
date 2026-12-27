@@ -1,0 +1,7 @@
+from Rattle.dsp_core.specs.Csr use u32_at, valid_csr
+from Rattle.amgx_base.specs use
+    all_rows_strictly_sorted, col_in_range, entry_matched, mat_struct_sym, row_strictly_sorted, row_struct_sym
+
+pub from Rattle.dsp_core.specs.Csr use u32_at, valid_csr
+pub from Rattle.amgx_base.specs use
+    all_rows_strictly_sorted, col_in_range, entry_matched, mat_struct_sym, row_strictly_sorted, row_struct_sym

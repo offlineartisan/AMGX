@@ -1,0 +1,59 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved `amgx_base` and `amgx_opt` CSR structural symmetry kernels.
+//! Zero `unsafe`, 0 axioms, `#![total]`, `proved = True`.
+
+use amgx_base::csr_struct_sym_base;
+use amgx_opt::csr_struct_sym_opt;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn amgx_rattle_csr_struct_sym_base(
+    row_offsets: &[u32],
+    col_indices: &[u32],
+    nrows: usize,
+) -> u32
+    requires {
+        (specs.valid_csr row_offsets.now col_indices.now (length col_indices.now) nrows nrows)
+        × (nrows < 2 ^ 32)
+    }
+    ensures yes {
+        result ≡ 1 → specs.mat_struct_sym row_offsets.now col_indices.now nrows
+    }
+    ensures no {
+        result ≡ 0 → ¬ (specs.mat_struct_sym row_offsets.now col_indices.now nrows)
+    }
+{
+    if csr_struct_sym_base(row_offsets, col_indices, nrows) {
+        1
+    } else {
+        0
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn amgx_rattle_csr_struct_sym_opt(
+    row_offsets: &[u32],
+    col_indices: &[u32],
+    nrows: usize,
+    cursor: &mut [u32],
+) -> u32
+    requires {
+        (specs.valid_csr row_offsets.now col_indices.now (length col_indices.now) nrows nrows)
+        × (specs.all_rows_strictly_sorted row_offsets.now col_indices.now nrows)
+        × (nrows < 2 ^ 32)
+        × (nrows ≤ length cursor.old)
+    }
+    ensures yes {
+        result ≡ 1 → specs.mat_struct_sym row_offsets.now col_indices.now nrows
+    }
+    ensures no {
+        result ≡ 0 → ¬ (specs.mat_struct_sym row_offsets.now col_indices.now nrows)
+    }
+{
+    if csr_struct_sym_opt(row_offsets, col_indices, nrows, cursor) {
+        1
+    } else {
+        0
+    }
+}

@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.amgx_base.specs use entry_matched, u32_at
+from Rattle.amgx_base.crate.needs use
+    csr_struct_sym_base-base_col-init-goal,
+    csr_struct_sym_base-base_col-preserved-goal,
+    csr_struct_sym_base-find_col_linear-found-requires-goal,
+    csr_struct_sym_base-in_bounds-row_offsets-3-goal,
+    csr_struct_sym_base-in_bounds-row_offsets-4-goal,
+    csr_struct_sym_base-returns-in-None-clause-no-goal,
+    find_col_linear-lin_scan-preserved-goal,
+    find_col_linear-returns-then-col_indices-target-clause-hit-goal
+
+at_is : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → u32_at l i ≡ v
+at_is l i v h =
+    let eq : Some (get_or l i 0) ≡ Some v =
+        sym (get_elem?-eq-get_or l 0 (at_bound l i h)) ∙ h in
+    cc only (eq)
+
+pub ruleset default_tactic = (auto, elements, lengths)
+
+pub find_col_linear-returns-then-col_indices-target-clause-hit {𝓁} :
+    find_col_linear-returns-then-col_indices-target-clause-hit-goal {𝓁}
+find_col_linear-returns-then-col_indices-target-clause-hit known k eq =
+    let hk : k ≡ known.lin_scan.kk = sym (cc only (eq)) in
+    subst (λ x. (known.args.lo ≤ x) × (x < known.args.hi) × (get_or known.args.col_indices.now x 0 ≡ known.args.target))
+          (sym hk)
+          (known.lin_scan.invariant.0,
+           known.lin_scan-test.is,
+           at_is known.args.col_indices.now known.lin_scan.kk known.element-col_indices.value known.element-col_indices.is
+           ∙ known.if-col_indices-target.is)
+
+pub find_col_linear-lin_scan-preserved {𝓁} :
+    find_col_linear-lin_scan-preserved-goal {𝓁}
+find_col_linear-lin_scan-preserved known =
+    (omega (known.lin_scan.invariant.0, known.kk.is),
+     omega (known.lin_scan-test.is, known.kk.is),
+     λ k lo_le k_lt.
+       let cases : (k < known.lin_scan.kk) ⊎ (k ≡ known.lin_scan.kk) = omega (k_lt, known.kk.is) in
+       elim cases [
+         inl lt ↦ known.lin_scan.invariant.2 k lo_le lt
+       | inr eq ↦
+           let hv : get_or known.args.col_indices.now k 0 ≡ known.element-col_indices.value =
+               ap (λ x. get_or known.args.col_indices.now x 0) eq
+               ∙ at_is known.args.col_indices.now known.lin_scan.kk known.element-col_indices.value known.element-col_indices.is in
+           λ h. known.if-col_indices-target.is (sym hv ∙ h)
+       ])
+
+pub csr_struct_sym_base-base_col-init {𝓁} :
+    csr_struct_sym_base-base_col-init-goal {𝓁}
+csr_struct_sym_base-base_col-init known =
+    let hreq = known.requires.0 in
+    let hmono = hreq.2 in
+    let hs : known.row_start.result ≡ get_or known.args.row_offsets.now known.base_row.i 0 =
+        known.row_start.is
+        ∙ sym (at_is known.args.row_offsets.now known.base_row.i known.element-row_offsets.value known.element-row_offsets.is) in
+    let he : known.row_end.result ≡ get_or known.args.row_offsets.now (known.base_row.i + 1) 0 =
+        known.row_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.base_row.i + 1) known.element-row_offsets-2.value known.element-row_offsets-2.is) in
+    (known.base_row-test.is,
+     hs,
+     he,
+     omega,
+     rw (hs, he) (hmono known.base_row.i known.base_row-test.is),
+     known.base_row.invariant.1,
+     λ p lo_le p_lt. absurd (omega (lo_le, p_lt)))
+
+pub csr_struct_sym_base-in_bounds-row_offsets-3 {𝓁} :
+    csr_struct_sym_base-in_bounds-row_offsets-3-goal {𝓁}
+csr_struct_sym_base-in_bounds-row_offsets-3 known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ get_or known.args.col_indices.now known.base_col.jj 0 =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.base_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.base_col.jj < length known.args.col_indices.now =
+        omega (known.base_col-test.is,
+               known.base_col.invariant.2,
+               hreq.3 known.base_row.i known.base_row-test.is) in
+    omega (hreq.0, hj, hreq.4 known.base_col.jj hjj_lt)
+
+pub csr_struct_sym_base-in_bounds-row_offsets-4 {𝓁} :
+    csr_struct_sym_base-in_bounds-row_offsets-4-goal {𝓁}
+csr_struct_sym_base-in_bounds-row_offsets-4 known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ get_or known.args.col_indices.now known.base_col.jj 0 =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.base_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.base_col.jj < length known.args.col_indices.now =
+        omega (known.base_col-test.is,
+               known.base_col.invariant.2,
+               hreq.3 known.base_row.i known.base_row-test.is) in
+    omega (hreq.0, hj, hreq.4 known.base_col.jj hjj_lt)
+
+pub csr_struct_sym_base-find_col_linear-found-requires {𝓁} :
+    csr_struct_sym_base-find_col_linear-found-requires-goal {𝓁}
+csr_struct_sym_base-find_col_linear-found-requires known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ get_or known.args.col_indices.now known.base_col.jj 0 =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.base_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.base_col.jj < length known.args.col_indices.now =
+        omega (known.base_col-test.is,
+               known.base_col.invariant.2,
+               hreq.3 known.base_row.i known.base_row-test.is) in
+    let hj_lt : known.j.result < known.args.nrows =
+        omega (hj, hreq.4 known.base_col.jj hjj_lt) in
+    let hjs : known.j_start.result ≡ get_or known.args.row_offsets.now known.j.result 0 =
+        known.j_start.is
+        ∙ sym (at_is known.args.row_offsets.now known.j.result known.element-row_offsets-3.value known.element-row_offsets-3.is) in
+    let hje : known.j_end.result ≡ get_or known.args.row_offsets.now (known.j.result + 1) 0 =
+        known.j_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) known.element-row_offsets-4.value known.element-row_offsets-4.is) in
+    (rw (hjs, hje) (hreq.2 known.j.result hj_lt),
+     omega (hje, hreq.3 known.j.result hj_lt))
+
+pub csr_struct_sym_base-returns-in-None-clause-no {𝓁} :
+    csr_struct_sym_base-returns-in-None-clause-no-goal {𝓁}
+csr_struct_sym_base-returns-in-None-clause-no known _ hsym =
+    let hj : known.j.result ≡ get_or known.args.col_indices.now known.base_col.jj 0 =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.base_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjs : known.j_start.result ≡ get_or known.args.row_offsets.now known.j.result 0 =
+        known.j_start.is
+        ∙ sym (at_is known.args.row_offsets.now known.j.result known.element-row_offsets-3.value known.element-row_offsets-3.is) in
+    let hje : known.j_end.result ≡ get_or known.args.row_offsets.now (known.j.result + 1) 0 =
+        known.j_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) known.element-row_offsets-4.value known.element-row_offsets-4.is) in
+    let hm = hsym known.base_row.i known.base_row-test.is known.base_col.jj
+                  (omega (known.base_col.invariant.1, known.base_col.invariant.3))
+                  (omega (known.base_col.invariant.2, known.base_col-test.is)) in
+    elim hm [
+      inl diag ↦ known.if-j-i.is (hj ∙ diag)
+    | inr found ↦
+        let k = found.0 in
+        let hk_lo : known.j_start.result ≤ k =
+            rw (hjs, hj) found.1 in
+        let hk_hi : k < known.j_end.result =
+            rw (hje, hj) found.2 in
+        known.find_col_linear-found.ensures.miss known.in-None.is k hk_lo hk_hi
+          (found.3 ∙ sym known.target-2.is)
+    ]
+
+pub csr_struct_sym_base-base_col-preserved {𝓁} :
+    csr_struct_sym_base-base_col-preserved-goal {𝓁}
+csr_struct_sym_base-base_col-preserved known =
+    let inv = known.base_col.invariant in
+    (inv.0,
+     inv.1,
+     inv.2,
+     omega (inv.3, known.jj.is),
+     omega (known.base_col-test.is, known.jj.is),
+     inv.5,
+     λ p lo_le p_lt.
+       let cases : (p < known.base_col.jj) ⊎ (p ≡ known.base_col.jj) = omega (p_lt, known.jj.is) in
+       elim cases [
+         inl lt ↦ inv.6 p lo_le lt
+       | inr eq ↦
+           let hj : known.j.result ≡ u32_at known.args.col_indices.now known.base_col.jj =
+               known.j.is
+               ∙ sym (at_is known.args.col_indices.now known.base_col.jj known.element-col_indices.value known.element-col_indices.is) in
+           let step : entry_matched known.args.row_offsets.now known.args.col_indices.now known.base_row.i known.base_col.jj =
+               elim known.if-j-i.branch [
+                 inl way ↦
+                   let hjs : way.j_start.result ≡ u32_at known.args.row_offsets.now known.j.result =
+                       way.j_start.is
+                       ∙ sym (at_is known.args.row_offsets.now known.j.result way.element-row_offsets-3.value way.element-row_offsets-3.is) in
+                   let hje : way.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+                       way.j_end.is
+                       ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) way.element-row_offsets-4.value way.element-row_offsets-4.is) in
+                   let hit = way.find_col_linear-found.ensures.hit way.in-Some.field-0 way.in-Some.is in
+                   inr (way.in-Some.field-0,
+                        rw (sym hj, sym hjs) hit.0,
+                        rw (sym hj, sym hje) hit.1,
+                        hit.2 ∙ way.target-2.is)
+               | inr way ↦
+                   inl (sym hj ∙ way.if-j-i.is)
+               ] in
+           subst (entry_matched known.args.row_offsets.now known.args.col_indices.now known.base_row.i) (sym eq) step
+       ])

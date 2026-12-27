@@ -1,0 +1,44 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.dsp_core.specs.Csr use u32_at, valid_csr
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub from Rattle.dsp_core.specs.Csr use u32_at, valid_csr
+
+-- Strict ascending order of column indices within a single CSR row [lo, hi).
+abbrev pub row_strictly_sorted : List ℕ → ℕ → ℕ → Type 0
+row_strictly_sorted cols lo hi =
+    (a : ℕ) → (b : ℕ) → lo ≤ a → a < b → b < hi → u32_at cols a < u32_at cols b
+
+-- Every row 0..nrows-1 has strictly ascending column indices.
+abbrev pub all_rows_strictly_sorted : List ℕ → List ℕ → ℕ → Type 0
+all_rows_strictly_sorted row_offsets cols nrows =
+    (r : ℕ) → r < nrows → row_strictly_sorted cols (u32_at row_offsets r) (u32_at row_offsets (r + 1))
+
+-- Column `target` appears in slice range [lo, hi).
+abbrev pub col_in_range : List ℕ → ℕ → ℕ → ℕ → Type 0
+col_in_range cols lo hi target =
+    (kk : ℕ) × (lo ≤ kk) × (kk < hi) × (u32_at cols kk ≡ target)
+
+-- Off-diagonal entry (i, j) at index `jj` is matched by (j, i) in row j (or is on the diagonal).
+abbrev pub entry_matched : List ℕ → List ℕ → ℕ → ℕ → Type 0
+entry_matched row_offsets cols i jj =
+    (u32_at cols jj ≡ i)
+    ⊎ col_in_range cols (u32_at row_offsets (u32_at cols jj)) (u32_at row_offsets (u32_at cols jj + 1)) i
+
+-- Every entry in row `i` is matched.
+abbrev pub row_struct_sym : List ℕ → List ℕ → ℕ → Type 0
+row_struct_sym row_offsets cols i =
+    (jj : ℕ) → u32_at row_offsets i ≤ jj → jj < u32_at row_offsets (i + 1) →
+        entry_matched row_offsets cols i jj
+
+-- Structural symmetry of a square CSR matrix of `nrows` rows.
+abbrev pub mat_struct_sym : List ℕ → List ℕ → ℕ → Type 0
+mat_struct_sym row_offsets cols nrows =
+    (i : ℕ) → i < nrows → row_struct_sym row_offsets cols i

@@ -1,0 +1,723 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-set-ne, get_or-set_same,
+    lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.amgx_opt.specs use entry_matched, row_strictly_sorted, row_struct_sym, u32_at
+from Rattle.amgx_opt.crate.needs use
+    csr_struct_sym_opt-in_bounds-col_indices-2-goal,
+    csr_struct_sym_opt-in_bounds-col_indices-3-goal,
+    csr_struct_sym_opt-in_bounds-cursor-2-goal,
+    csr_struct_sym_opt-in_bounds-row_offsets-4-goal,
+    csr_struct_sym_opt-init_cur-preserved-goal,
+    csr_struct_sym_opt-opt_col-init-goal,
+    csr_struct_sym_opt-opt_col-preserved-goal,
+    csr_struct_sym_opt-returns-then-c-i-clause-no-goal,
+    csr_struct_sym_opt-returns-then-cur-j_end-clause-no-goal,
+    find_col_bsearch-bsearch-preserved-goal,
+    find_col_bsearch-returns-else-v-target-clause-hit-goal
+
+at_is : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → u32_at l i ≡ v
+at_is l i v h =
+    let eq : Some (get_or l i 0) ≡ Some v =
+        sym (get_elem?-eq-get_or l 0 (at_bound l i h)) ∙ h in
+    cc only (eq)
+
+u32_set_same : (l : List ℕ) (i v : ℕ) → i < length l → u32_at (set l i v) i ≡ v
+u32_set_same l i v h = get_or-set_same l i v 0 h
+
+u32_set_ne : (l : List ℕ) (i j v : ℕ) → i ≢ j → u32_at (set l i v) j ≡ u32_at l j
+u32_set_ne l i j v h = get_or-set-ne l i j v 0 h
+
+-- Strict monotonicity helper: if row is strictly sorted and a == b, no duplicate exists.
+strict_no_dup :
+    (cols : List ℕ) (lo hi p q : ℕ) →
+    row_strictly_sorted cols lo hi →
+    lo ≤ p → p < hi → lo ≤ q → q < hi →
+    u32_at cols p ≡ u32_at cols q → p ≡ q
+strict_no_dup cols lo hi p q hs lp ph lq qh eq =
+    let cases : (p < q) ⊎ (q < p) ⊎ (p ≡ q) = omega in
+    elim cases [
+      inl pq ↦ absurd (omega (hs p q lp pq qh, eq))
+    | inr rest ↦ elim rest [
+        inl qp ↦ absurd (omega (hs q p lq qp ph, eq))
+      | inr same ↦ same
+      ]
+    ]
+
+-- At (i, jj) with j = col[jj] != i, strict sortedness forbids any earlier jj' < jj with col[jj'] == j.
+no_earlier_j :
+    (cols : List ℕ) (row_start row_end jj j : ℕ) →
+    row_strictly_sorted cols row_start row_end →
+    row_start ≤ jj → jj < row_end → u32_at cols jj ≡ j →
+    (jj' : ℕ) → row_start ≤ jj' → jj' < jj → u32_at cols jj' ≡ j → ⊥
+no_earlier_j cols rs re jj j hs rle jjlt hj jj' rle' lt' hj' =
+    omega (hs jj' jj rle' lt' jjlt, hj, hj')
+
+-- Helper: prove that col[k] == i is impossible when cur_new has skipped only <i or ==j
+-- and either cur_new == j_end or col[cur_new] != i.
+pub ruleset default_tactic = (auto, elements, lengths)
+
+pub find_col_bsearch-returns-else-v-target-clause-hit {𝓁} :
+    find_col_bsearch-returns-else-v-target-clause-hit-goal {𝓁}
+find_col_bsearch-returns-else-v-target-clause-hit known k eq =
+    let hk : k ≡ known.mid.result = sym (cc only (eq)) in
+    let hv : u32_at known.args.col_indices.now known.mid.result ≡ known.args.target =
+        at_is known.args.col_indices.now known.mid.result known.element-col_indices.value known.element-col_indices.is
+        ∙ omega (known.if-v-target.is, known.if-v-target-else-v-target.is) in
+    subst (λ x. (known.args.lo ≤ x) × (x < known.args.hi) × (u32_at known.args.col_indices.now x ≡ known.args.target))
+          (sym hk)
+          (omega (known.bsearch.invariant.0, known.mid.is),
+           omega (known.bsearch.invariant.2, known.bsearch-test.is, known.mid.is),
+           hv)
+
+pub find_col_bsearch-bsearch-preserved {𝓁} :
+    find_col_bsearch-bsearch-preserved-goal {𝓁}
+find_col_bsearch-bsearch-preserved known =
+    let inv = known.bsearch.invariant in
+    let hs = known.requires.2 in
+    let hm_lo : known.args.lo ≤ known.mid.result = omega (inv.0, known.mid.is) in
+    let hm_hi : known.mid.result < known.args.hi = omega (inv.2, known.bsearch-test.is, known.mid.is) in
+    let hval : u32_at known.args.col_indices.now known.mid.result ≡ known.element-col_indices.value =
+        at_is known.args.col_indices.now known.mid.result known.element-col_indices.value known.element-col_indices.is in
+    elim known.if-v-target.branch [
+      inl way ↦
+        (omega (hm_lo, way.left.is, way.left-is),
+         omega (known.bsearch-test.is, known.mid.is, way.left.is, way.left-is, way.right-is),
+         omega (inv.2, way.right-is),
+         λ k lo_le k_lt.
+           let cases : (k < known.mid.result) ⊎ (k ≡ known.mid.result) = omega (k_lt, way.left.is, way.left-is) in
+           elim cases [
+             inl lt ↦ omega (hs k known.mid.result lo_le lt hm_hi, hval, way.if-v-target.is)
+           | inr eq ↦
+               let hk : u32_at known.args.col_indices.now k ≡ known.element-col_indices.value =
+                   ap (u32_at known.args.col_indices.now) eq ∙ hval in
+               omega (hk, way.if-v-target.is)
+           ],
+         λ k r_le k_lt. inv.4 k (omega (r_le, way.right-is)) k_lt)
+    | inr way ↦
+        (omega (inv.0, way.left-is),
+         omega (known.mid.is, way.left-is, way.right-is),
+         omega (hm_hi, way.right-is),
+         λ k lo_le k_lt. inv.3 k lo_le (omega (k_lt, way.left-is)),
+         λ k r_le k_lt.
+           let cases : (k ≡ known.mid.result) ⊎ (known.mid.result < k) = omega (r_le, way.right-is) in
+           elim cases [
+             inl eq ↦
+               let hk : u32_at known.args.col_indices.now k ≡ known.element-col_indices.value =
+                   ap (u32_at known.args.col_indices.now) eq ∙ hval in
+               omega (hk, way.if-v-target-else-v-target.is)
+           | inr gt ↦ omega (hs known.mid.result k hm_lo gt k_lt, hval, way.if-v-target-else-v-target.is)
+           ])
+    ]
+
+pub csr_struct_sym_opt-init_cur-preserved {𝓁} :
+    csr_struct_sym_opt-init_cur-preserved-goal {𝓁}
+csr_struct_sym_opt-init_cur-preserved known =
+    let hlen_cur : known.init_cur.r < length known.init_cur.cursor =
+        omega (known.init_cur-test.is, known.init_cur.invariant.1, known.requires.3) in
+    (omega (known.init_cur-test.is, known.r.is),
+     omega (known.init_cur.invariant.1, lengths),
+     λ j j_lt.
+       let cases : (j < known.init_cur.r) ⊎ (j ≡ known.init_cur.r) = omega (j_lt, known.r.is) in
+       elim cases [
+         inl lt ↦
+           u32_set_ne known.init_cur.cursor known.init_cur.r j known.element-row_offsets.value (λ h. absurd (omega (lt, h)))
+           ∙ known.init_cur.invariant.2 j lt
+       | inr eq ↦
+           let hr : u32_at (set known.init_cur.cursor known.init_cur.r known.element-row_offsets.value) known.init_cur.r
+                    ≡ u32_at known.args.row_offsets.now known.init_cur.r =
+               u32_set_same known.init_cur.cursor known.init_cur.r known.element-row_offsets.value hlen_cur
+               ∙ sym (at_is known.args.row_offsets.now known.init_cur.r known.element-row_offsets.value known.element-row_offsets.is) in
+           rw (eq) hr
+       ])
+
+pub csr_struct_sym_opt-opt_col-init {𝓁} :
+    csr_struct_sym_opt-opt_col-init-goal {𝓁}
+csr_struct_sym_opt-opt_col-init known =
+    let hreq = known.requires.0 in
+    let hs : known.row_start.result ≡ u32_at known.args.row_offsets.now known.opt_row.i =
+        known.row_start.is
+        ∙ sym (at_is known.args.row_offsets.now known.opt_row.i known.element-row_offsets.value known.element-row_offsets.is) in
+    let he : known.row_end.result ≡ u32_at known.args.row_offsets.now (known.opt_row.i + 1) =
+        known.row_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.opt_row.i + 1) known.element-row_offsets-2.value known.element-row_offsets-2.is) in
+    (known.opt_row-test.is,
+     hs,
+     he,
+     omega,
+     rw (hs, he) (hreq.2 known.opt_row.i known.opt_row-test.is),
+     known.opt_row.invariant.1,
+     known.opt_row.invariant.2,
+     λ p lo_le p_lt. absurd (omega (lo_le, p_lt)),
+     λ j j_lt.
+       let ck = known.opt_row.invariant.3 j j_lt in
+       (ck.0,
+        ck.1,
+        λ p p_lo p_hi.
+          elim (ck.2 p p_lo p_hi) [
+            inl d ↦ inl d
+          | inr lt ↦ inr (inl lt)
+          ],
+        λ r q hr hne q_lo q_hi hq.
+          elim hr [
+            inl r_lt ↦ ck.3 r q r_lt hne q_lo q_hi hq
+          | inr eq_lt ↦
+              let q_lo_i : u32_at known.args.row_offsets.now known.opt_row.i ≤ q =
+                  subst (λ x. u32_at known.args.row_offsets.now x ≤ q) eq_lt.0 q_lo in
+              absurd (omega (hs, q_lo_i, eq_lt.1))
+          ]))
+
+pub csr_struct_sym_opt-in_bounds-cursor-2 {𝓁} :
+    csr_struct_sym_opt-in_bounds-cursor-2-goal {𝓁}
+csr_struct_sym_opt-in_bounds-cursor-2 known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (known.opt_col-test.is, known.opt_col.invariant.2, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    omega (hj, hreq.4 known.opt_col.jj hjj_lt, known.opt_col.invariant.5, known.requires.3)
+
+pub csr_struct_sym_opt-in_bounds-row_offsets-4 {𝓁} :
+    csr_struct_sym_opt-in_bounds-row_offsets-4-goal {𝓁}
+csr_struct_sym_opt-in_bounds-row_offsets-4 known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (known.opt_col-test.is, known.opt_col.invariant.2, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    omega (hreq.0, hj, hreq.4 known.opt_col.jj hjj_lt)
+
+pub csr_struct_sym_opt-in_bounds-col_indices-2 {𝓁} :
+    csr_struct_sym_opt-in_bounds-col_indices-2-goal {𝓁}
+csr_struct_sym_opt-in_bounds-col_indices-2 known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (known.opt_col-test.is, known.opt_col.invariant.2, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    let hj_lt : known.j.result < known.args.nrows = omega (hj, hreq.4 known.opt_col.jj hjj_lt) in
+    let hje : known.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+        known.j_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) known.element-row_offsets-3.value known.element-row_offsets-3.is) in
+    omega (known.if-cur-j_end.is, hje, hreq.3 known.j.result hj_lt)
+
+pub csr_struct_sym_opt-in_bounds-col_indices-3 {𝓁} :
+    csr_struct_sym_opt-in_bounds-col_indices-3-goal {𝓁}
+csr_struct_sym_opt-in_bounds-col_indices-3 known =
+    let hreq = known.requires.0 in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (known.opt_col-test.is, known.opt_col.invariant.2, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    let hj_lt : known.j.result < known.args.nrows = omega (hj, hreq.4 known.opt_col.jj hjj_lt) in
+    let hje : known.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+        known.j_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) known.element-row_offsets-3.value known.element-row_offsets-3.is) in
+    omega (known.if-cur-j_end-then-j-i.is, hje, hreq.3 known.j.result hj_lt)
+
+pub csr_struct_sym_opt-returns-then-cur-j_end-clause-no {𝓁} :
+    csr_struct_sym_opt-returns-then-cur-j_end-clause-no-goal {𝓁}
+csr_struct_sym_opt-returns-then-cur-j_end-clause-no known _ hsym =
+    let hreq = known.requires.0 in
+    let hsort = known.requires.1 in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lo : u32_at known.args.row_offsets.now known.opt_row.i ≤ known.opt_col.jj =
+        omega (known.opt_col.invariant.1, known.opt_col.invariant.3) in
+    let hjj_hi : known.opt_col.jj < u32_at known.args.row_offsets.now (known.opt_row.i + 1) =
+        omega (known.opt_col.invariant.2, known.opt_col-test.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (hjj_hi, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    let hj_lt : known.j.result < known.args.nrows = omega (hj, hreq.4 known.opt_col.jj hjj_lt) in
+    let hcur : known.cur.result ≡ u32_at known.opt_col.cursor known.j.result =
+        known.cur.is
+        ∙ sym (at_is known.opt_col.cursor known.j.result known.element-cursor.value known.element-cursor.is) in
+    let hje : known.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+        known.j_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) known.element-row_offsets-3.value known.element-row_offsets-3.is) in
+    let cj = known.opt_col.invariant.8 known.j.result hj_lt in
+    let hm = hsym known.opt_row.i known.opt_row-test.is known.opt_col.jj hjj_lo hjj_hi in
+    elim hm [
+      inl diag ↦ known.if-j-i.is (hj ∙ diag)
+    | inr found ↦
+        let k = found.0 in
+        let hk_lo : u32_at known.args.row_offsets.now known.j.result ≤ k = rw hj found.1 in
+        let hk_hi : k < u32_at known.args.row_offsets.now (known.j.result + 1) = rw hj found.2 in
+        let hk_val : u32_at known.args.col_indices.now k ≡ known.opt_row.i = found.3 in
+        let not_below_old : k < known.cur.result → ⊥ = λ k_lt.
+            let p_lt : k < u32_at known.opt_col.cursor known.j.result = rw (sym hcur) k_lt in
+            elim (cj.2 k hk_lo p_lt) [
+              inl d ↦ known.if-j-i.is (sym d ∙ hk_val)
+            | inr rest ↦ elim rest [
+                inl lt ↦ omega (lt, hk_val)
+              | inr eq_ex ↦
+                  no_earlier_j known.args.col_indices.now
+                    (u32_at known.args.row_offsets.now known.opt_row.i)
+                    (u32_at known.args.row_offsets.now (known.opt_row.i + 1))
+                    known.opt_col.jj known.j.result
+                    (hsort known.opt_row.i known.opt_row-test.is)
+                    hjj_lo hjj_hi (sym hj)
+                    eq_ex.1.0 eq_ex.1.1 eq_ex.1.2 eq_ex.1.3
+              ]
+            ] in
+        elim known.if-cur-j_end.branch [
+          inl way ↦
+            elim way.if-c_diag-j.branch [
+              inl way2 ↦
+                let hcd : u32_at known.args.col_indices.now known.cur.result ≡ known.j.result =
+                    at_is known.args.col_indices.now known.cur.result way.element-col_indices-2.value way.element-col_indices-2.is
+                    ∙ sym way.c_diag.is ∙ way2.if-c_diag-j.is in
+                let cur_eq_jend : known.cur.result + 1 ≥ known.j_end.result =
+                    omega (known.if-cur-j_end-then-j-i.is, way.cur-is, way2.cur-is, way2.cur-2.is) in
+                let k_cases : (k < known.cur.result) ⊎ (k ≡ known.cur.result) =
+                    omega (hk_hi, hje, cur_eq_jend) in
+                elim k_cases [
+                  inl lt ↦ not_below_old lt
+                | inr eq ↦
+                    let hki : u32_at known.args.col_indices.now known.cur.result ≡ known.opt_row.i =
+                        sym (ap (u32_at known.args.col_indices.now) eq) ∙ hk_val in
+                    known.if-j-i.is (sym hcd ∙ hki)
+                ]
+            | inr way2 ↦
+                absurd (omega (way.if-cur-j_end.is, known.if-cur-j_end-then-j-i.is, way.cur-is, way2.cur-is))
+            ]
+        | inr way ↦
+            not_below_old (omega (hk_hi, hje, way.if-cur-j_end.is))
+        ]
+    ]
+
+pub csr_struct_sym_opt-returns-then-c-i-clause-no {𝓁} :
+    csr_struct_sym_opt-returns-then-c-i-clause-no-goal {𝓁}
+csr_struct_sym_opt-returns-then-c-i-clause-no known _ hsym =
+    let hreq = known.requires.0 in
+    let hsort = known.requires.1 in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lo : u32_at known.args.row_offsets.now known.opt_row.i ≤ known.opt_col.jj =
+        omega (known.opt_col.invariant.1, known.opt_col.invariant.3) in
+    let hjj_hi : known.opt_col.jj < u32_at known.args.row_offsets.now (known.opt_row.i + 1) =
+        omega (known.opt_col.invariant.2, known.opt_col-test.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (hjj_hi, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    let hj_lt : known.j.result < known.args.nrows = omega (hj, hreq.4 known.opt_col.jj hjj_lt) in
+    let hcur : known.cur.result ≡ u32_at known.opt_col.cursor known.j.result =
+        known.cur.is
+        ∙ sym (at_is known.opt_col.cursor known.j.result known.element-cursor.value known.element-cursor.is) in
+    let hje : known.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+        known.j_end.is
+        ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) known.element-row_offsets-3.value known.element-row_offsets-3.is) in
+    let cur_new = known.if-cur-j_end.cur in
+    let cj = known.opt_col.invariant.8 known.j.result hj_lt in
+    let hc_val : u32_at known.args.col_indices.now cur_new ≡ known.c.result =
+        at_is known.args.col_indices.now cur_new known.element-col_indices-2.value known.element-col_indices-2.is
+        ∙ sym known.c.is in
+    let hcur_lo : u32_at known.args.row_offsets.now known.j.result ≤ cur_new =
+        elim known.if-cur-j_end.branch [
+          inl way ↦ elim way.if-c_diag-j.branch [
+            inl way2 ↦ omega (cj.0, hcur, way.cur-is, way2.cur-is, way2.cur-2.is)
+          | inr way2 ↦ omega (cj.0, hcur, way.cur-is, way2.cur-is)
+          ]
+        | inr way ↦ omega (cj.0, hcur, way.cur-is)
+        ] in
+    let hcur_hi : cur_new < u32_at known.args.row_offsets.now (known.j.result + 1) =
+        omega (known.if-cur-j_end-then-j-i.is, hje) in
+    let hcur_lt_nnz : cur_new < length known.args.col_indices.now =
+        omega (hcur_hi, hreq.3 known.j.result hj_lt) in
+    let hc_lt_nrows : known.c.result < known.args.nrows =
+        omega (hc_val, hreq.4 cur_new hcur_lt_nnz) in
+    let hcur_ne_j : known.c.result ≢ known.j.result =
+        elim known.if-cur-j_end.branch [
+          inl way ↦ elim way.if-c_diag-j.branch [
+            inl way2 ↦
+              let hcd : u32_at known.args.col_indices.now known.cur.result ≡ known.j.result =
+                  at_is known.args.col_indices.now known.cur.result way.element-col_indices-2.value way.element-col_indices-2.is
+                  ∙ sym way.c_diag.is ∙ way2.if-c_diag-j.is in
+              let hlt : known.cur.result < cur_new = omega (way.cur-is, way2.cur-is, way2.cur-2.is) in
+              let hclo : u32_at known.args.row_offsets.now known.j.result ≤ known.cur.result = omega (cj.0, hcur) in
+              λ h. absurd (omega (hsort known.j.result hj_lt known.cur.result cur_new hclo hlt hcur_hi, hcd, hc_val, h))
+          | inr way2 ↦
+              let hcd_eq : cur_new ≡ known.cur.result = omega (way.cur-is, way2.cur-is) in
+              let hcv : u32_at known.args.col_indices.now known.cur.result ≡ known.c.result =
+                  sym (ap (u32_at known.args.col_indices.now) hcd_eq) ∙ hc_val in
+              let hcd2 : way.c_diag.result ≡ known.c.result =
+                  way.c_diag.is
+                  ∙ sym (at_is known.args.col_indices.now known.cur.result way.element-col_indices-2.value way.element-col_indices-2.is)
+                  ∙ hcv in
+              λ h. way2.if-c_diag-j.is (hcd2 ∙ h)
+          ]
+        | inr way ↦ absurd (omega (way.if-cur-j_end.is, known.if-cur-j_end-then-j-i.is, way.cur-is))
+        ] in
+    let not_below_cur_new : (p : ℕ) → u32_at known.args.row_offsets.now known.j.result ≤ p → p < cur_new →
+                            u32_at known.args.col_indices.now p ≢ known.opt_row.i =
+        λ p p_lo p_lt hp.
+          elim known.if-cur-j_end.branch [
+            inl way ↦ elim way.if-c_diag-j.branch [
+              inl way2 ↦
+                let cases : (p < known.cur.result) ⊎ (p ≡ known.cur.result) =
+                    omega (p_lt, way.cur-is, way2.cur-is, way2.cur-2.is) in
+                elim cases [
+                  inl lt ↦
+                    elim (cj.2 p p_lo (rw (sym hcur) lt)) [
+                      inl d ↦ known.if-j-i.is (sym d ∙ hp)
+                    | inr rest ↦ elim rest [
+                        inl lt_i ↦ absurd (omega (lt_i, hp))
+                      | inr eq_ex ↦
+                          no_earlier_j known.args.col_indices.now
+                            (u32_at known.args.row_offsets.now known.opt_row.i)
+                            (u32_at known.args.row_offsets.now (known.opt_row.i + 1))
+                            known.opt_col.jj known.j.result
+                            (hsort known.opt_row.i known.opt_row-test.is)
+                            hjj_lo hjj_hi (sym hj)
+                            eq_ex.1.0 eq_ex.1.1 eq_ex.1.2 eq_ex.1.3
+                      ]
+                    ]
+                | inr eq ↦
+                    let hcd : u32_at known.args.col_indices.now known.cur.result ≡ known.j.result =
+                        at_is known.args.col_indices.now known.cur.result way.element-col_indices-2.value way.element-col_indices-2.is
+                        ∙ sym way.c_diag.is ∙ way2.if-c_diag-j.is in
+                    known.if-j-i.is (sym hcd ∙ sym (ap (u32_at known.args.col_indices.now) eq) ∙ hp)
+                ]
+            | inr way2 ↦
+                let lt : p < u32_at known.opt_col.cursor known.j.result =
+                    omega (p_lt, way.cur-is, way2.cur-is, hcur) in
+                elim (cj.2 p p_lo lt) [
+                  inl d ↦ known.if-j-i.is (sym d ∙ hp)
+                | inr rest ↦ elim rest [
+                    inl lt_i ↦ absurd (omega (lt_i, hp))
+                  | inr eq_ex ↦
+                      no_earlier_j known.args.col_indices.now
+                        (u32_at known.args.row_offsets.now known.opt_row.i)
+                        (u32_at known.args.row_offsets.now (known.opt_row.i + 1))
+                        known.opt_col.jj known.j.result
+                        (hsort known.opt_row.i known.opt_row-test.is)
+                        hjj_lo hjj_hi (sym hj)
+                        eq_ex.1.0 eq_ex.1.1 eq_ex.1.2 eq_ex.1.3
+                  ]
+                ]
+            ]
+          | inr way ↦ absurd (omega (way.if-cur-j_end.is, known.if-cur-j_end-then-j-i.is, way.cur-is))
+          ] in
+    let trich : (known.c.result < known.opt_row.i) ⊎ (known.opt_row.i < known.c.result) =
+        omega (known.if-c-i.is) in
+    elim trich [
+      inl c_lt_i ↦
+        -- Entry (j, c) exists with c < i and c != j; symmetry gives (c, j) in row c,
+        -- so cursor_ok gives p < cursor[j] <= cur_new with col[p] == c == col[cur_new],
+        -- contradicting strict sortedness of row j!
+        let hm = hsym known.j.result hj_lt cur_new hcur_lo hcur_hi in
+        elim hm [
+          inl diag ↦ hcur_ne_j (sym hc_val ∙ diag)
+        | inr found ↦
+            let q = found.0 in
+            let hq_lo : u32_at known.args.row_offsets.now known.c.result ≤ q = rw (sym hc_val) found.1 in
+            let hq_hi : q < u32_at known.args.row_offsets.now (known.c.result + 1) = rw (sym hc_val) found.2 in
+            let hq_val : u32_at known.args.col_indices.now q ≡ known.j.result = found.3 in
+            let prev_match = cj.3 known.c.result q (inl c_lt_i) (λ h. hcur_ne_j h) hq_lo hq_hi hq_val in
+            let p_lt_cur_new : prev_match.0 < cur_new =
+                elim known.if-cur-j_end.branch [
+                  inl way ↦ elim way.if-c_diag-j.branch [
+                    inl way2 ↦ omega (prev_match.2, hcur, way.cur-is, way2.cur-is, way2.cur-2.is)
+                  | inr way2 ↦ omega (prev_match.2, hcur, way.cur-is, way2.cur-is)
+                  ]
+                | inr way ↦ omega (prev_match.2, hcur, way.cur-is)
+                ] in
+            omega (hsort known.j.result hj_lt prev_match.0 cur_new prev_match.1 p_lt_cur_new hcur_hi,
+                   prev_match.3,
+                   hc_val)
+        ]
+    | inr i_lt_c ↦
+        -- Entry (i, j) exists; symmetry gives k in row j with col[k] == i.
+        -- k < cur_new contradicts not_below_cur_new; k >= cur_new contradicts strict sortedness (col[cur_new] > i).
+        let hm = hsym known.opt_row.i known.opt_row-test.is known.opt_col.jj hjj_lo hjj_hi in
+        elim hm [
+          inl diag ↦ known.if-j-i.is (hj ∙ diag)
+        | inr found ↦
+            let k = found.0 in
+            let hk_lo : u32_at known.args.row_offsets.now known.j.result ≤ k = rw hj found.1 in
+            let hk_hi : k < u32_at known.args.row_offsets.now (known.j.result + 1) = rw hj found.2 in
+            let hk_val : u32_at known.args.col_indices.now k ≡ known.opt_row.i = found.3 in
+            let k_cases : (k < cur_new) ⊎ (k ≡ cur_new) ⊎ (cur_new < k) = omega in
+            elim k_cases [
+              inl lt ↦ not_below_cur_new k hk_lo lt hk_val
+            | inr rest ↦ elim rest [
+                inl eq ↦
+                  absurd (omega (ap (u32_at known.args.col_indices.now) eq, hk_val, hc_val, i_lt_c))
+              | inr gt ↦
+                  absurd (omega (hsort known.j.result hj_lt cur_new k hcur_lo gt hk_hi, hc_val, hk_val, i_lt_c))
+              ]
+            ]
+        ]
+    ]
+
+pub csr_struct_sym_opt-opt_col-preserved {𝓁} :
+    csr_struct_sym_opt-opt_col-preserved-goal {𝓁}
+csr_struct_sym_opt-opt_col-preserved known =
+    let hreq = known.requires.0 in
+    let hsort = known.requires.1 in
+    let inv = known.opt_col.invariant in
+    let hj : known.j.result ≡ u32_at known.args.col_indices.now known.opt_col.jj =
+        known.j.is
+        ∙ sym (at_is known.args.col_indices.now known.opt_col.jj known.element-col_indices.value known.element-col_indices.is) in
+    let hjj_lo : u32_at known.args.row_offsets.now known.opt_row.i ≤ known.opt_col.jj =
+        omega (inv.1, inv.3) in
+    let hjj_hi : known.opt_col.jj < u32_at known.args.row_offsets.now (known.opt_row.i + 1) =
+        omega (inv.2, known.opt_col-test.is) in
+    let hjj_lt : known.opt_col.jj < length known.args.col_indices.now =
+        omega (hjj_hi, hreq.3 known.opt_row.i known.opt_row-test.is) in
+    let hj_lt : known.j.result < known.args.nrows = omega (hj, hreq.4 known.opt_col.jj hjj_lt) in
+    (inv.0,
+     inv.1,
+     inv.2,
+     omega (inv.3, known.jj.is),
+     omega (known.opt_col-test.is, known.jj.is),
+     known.if-j-i.cursor-keeps_length ∙ inv.5,
+     inv.6,
+     λ p lo_le p_lt.
+       let cases : (p < known.opt_col.jj) ⊎ (p ≡ known.opt_col.jj) = omega (p_lt, known.jj.is) in
+       elim cases [
+         inl lt ↦ inv.7 p lo_le lt
+       | inr eq ↦
+           let step : entry_matched known.args.row_offsets.now known.args.col_indices.now known.opt_row.i known.opt_col.jj =
+               elim known.if-j-i.branch [
+                 inl way ↦
+                   let hcur : way.cur.result ≡ u32_at known.opt_col.cursor known.j.result =
+                       way.cur.is
+                       ∙ sym (at_is known.opt_col.cursor known.j.result way.element-cursor.value way.element-cursor.is) in
+                   let hje : way.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+                       way.j_end.is
+                       ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) way.element-row_offsets-3.value way.element-row_offsets-3.is) in
+                   let cj = inv.8 known.j.result hj_lt in
+                   let cur_new = way.if-cur-j_end.cur in
+                   let hcur_lo : u32_at known.args.row_offsets.now known.j.result ≤ cur_new =
+                       elim way.if-cur-j_end.branch [
+                         inl w1 ↦ elim w1.if-c_diag-j.branch [
+                           inl w2 ↦ omega (cj.0, hcur, w1.cur-is, w2.cur-is, w2.cur-2.is)
+                         | inr w2 ↦ omega (cj.0, hcur, w1.cur-is, w2.cur-is)
+                         ]
+                       | inr w1 ↦ omega (cj.0, hcur, w1.cur-is)
+                       ] in
+                   let hcur_hi : cur_new < u32_at known.args.row_offsets.now (known.j.result + 1) =
+                       omega (way.if-cur-j_end-then-j-i.is, hje) in
+                   let hcv : u32_at known.args.col_indices.now cur_new ≡ known.opt_row.i =
+                       at_is known.args.col_indices.now cur_new way.element-col_indices-2.value way.element-col_indices-2.is
+                       ∙ sym way.c.is ∙ way.if-c-i.is in
+                   inr (cur_new, rw (sym hj) hcur_lo, rw (sym hj) hcur_hi, hcv)
+               | inr way ↦
+                   inl (sym hj ∙ way.if-j-i.is)
+               ] in
+           subst (entry_matched known.args.row_offsets.now known.args.col_indices.now known.opt_row.i) (sym eq) step
+       ],
+     λ j' j'_lt.
+       let cj' = inv.8 j' j'_lt in
+       elim known.if-j-i.branch [
+         inl way ↦
+           let hcur : way.cur.result ≡ u32_at known.opt_col.cursor known.j.result =
+               way.cur.is
+               ∙ sym (at_is known.opt_col.cursor known.j.result way.element-cursor.value way.element-cursor.is) in
+           let hje : way.j_end.result ≡ u32_at known.args.row_offsets.now (known.j.result + 1) =
+               way.j_end.is
+               ∙ sym (at_is known.args.row_offsets.now (known.j.result + 1) way.element-row_offsets-3.value way.element-row_offsets-3.is) in
+           let cur_new = way.if-cur-j_end.cur in
+           let hlen_cur : known.j.result < length known.opt_col.cursor =
+               omega (hj_lt, inv.5, known.requires.3) in
+           let cur_eq : known.if-j-i.cursor ≡ set known.opt_col.cursor known.j.result (cur_new + 1) =
+               way.cursor-is in
+           let hcur_lo : u32_at known.args.row_offsets.now known.j.result ≤ cur_new =
+               elim way.if-cur-j_end.branch [
+                 inl w1 ↦ elim w1.if-c_diag-j.branch [
+                   inl w2 ↦ omega (cj'.0, (inv.8 known.j.result hj_lt).0, hcur, w1.cur-is, w2.cur-is, w2.cur-2.is)
+                 | inr w2 ↦ omega ((inv.8 known.j.result hj_lt).0, hcur, w1.cur-is, w2.cur-is)
+                 ]
+               | inr w1 ↦ omega ((inv.8 known.j.result hj_lt).0, hcur, w1.cur-is)
+               ] in
+           let hcur_hi : cur_new < u32_at known.args.row_offsets.now (known.j.result + 1) =
+               omega (way.if-cur-j_end-then-j-i.is, hje) in
+           let hcv : u32_at known.args.col_indices.now cur_new ≡ known.opt_row.i =
+               at_is known.args.col_indices.now cur_new way.element-col_indices-2.value way.element-col_indices-2.is
+               ∙ sym way.c.is ∙ way.if-c-i.is in
+           let j_cases : (j' ≡ known.j.result) ⊎ (j' ≢ known.j.result) =
+               let dec : (j' < known.j.result) ⊎ (known.j.result < j') ⊎ (j' ≡ known.j.result) = omega in
+               elim dec [
+                 inl lt ↦ inr (λ h. absurd (omega (lt, h)))
+               | inr rest ↦ elim rest [
+                   inl gt ↦ inr (λ h. absurd (omega (gt, h)))
+                 | inr eq ↦ inl eq
+                 ]
+               ] in
+           elim j_cases [
+             inl eq_j ↦
+               let hval_new : u32_at known.if-j-i.cursor j' ≡ cur_new + 1 =
+                   ap (λ cs. u32_at cs j') cur_eq
+                   ∙ ap (λ x. u32_at (set known.opt_col.cursor known.j.result (cur_new + 1)) x) eq_j
+                   ∙ u32_set_same known.opt_col.cursor known.j.result (cur_new + 1) hlen_cur in
+               let hcur_ge : u32_at known.opt_col.cursor known.j.result ≤ cur_new =
+                   elim way.if-cur-j_end.branch [
+                     inl w1 ↦ elim w1.if-c_diag-j.branch [
+                       inl w2 ↦ omega (hcur, w1.cur-is, w2.cur-is, w2.cur-2.is)
+                     | inr w2 ↦ omega (hcur, w1.cur-is, w2.cur-is)
+                     ]
+                   | inr w1 ↦ omega (hcur, w1.cur-is)
+                   ] in
+               (omega (hval_new, subst (λ x. u32_at known.args.row_offsets.now x ≤ cur_new) (sym eq_j) hcur_lo),
+                omega (hval_new, subst (λ x. cur_new < u32_at known.args.row_offsets.now (x + 1)) (sym eq_j) hcur_hi),
+                λ p p_lo p_lt.
+                  let p_le : p ≤ cur_new = omega (p_lt, hval_new) in
+                  let p_cases : (p < cur_new) ⊎ (p ≡ cur_new) = omega (p_le) in
+                  elim p_cases [
+                    inl lt_cn ↦
+                      elim way.if-cur-j_end.branch [
+                        inl w1 ↦ elim w1.if-c_diag-j.branch [
+                          inl w2 ↦
+                            let pc : (p < way.cur.result) ⊎ (p ≡ way.cur.result) =
+                                omega (lt_cn, w1.cur-is, w2.cur-is, w2.cur-2.is) in
+                            elim pc [
+                              inl lt_o ↦
+                                let lt_cur_j' : p < u32_at known.opt_col.cursor j' =
+                                    subst (λ x. p < u32_at known.opt_col.cursor x) (sym eq_j) (omega (lt_o, hcur)) in
+                                elim (cj'.2 p p_lo lt_cur_j') [
+                                  inl d ↦ inl d
+                                | inr rest ↦ elim rest [
+                                    inl li ↦ inr (inl li)
+                                  | inr ee ↦ inr (inr (ee.0, (ee.1.0, ee.1.1, omega (ee.1.2, known.jj.is), ee.1.3)))
+                                  ]
+                                ]
+                            | inr eq_o ↦
+                                let hcd : u32_at known.args.col_indices.now way.cur.result ≡ known.j.result =
+                                    at_is known.args.col_indices.now way.cur.result w1.element-col_indices-2.value w1.element-col_indices-2.is
+                                    ∙ sym w1.c_diag.is ∙ w2.if-c_diag-j.is in
+                                inl (ap (u32_at known.args.col_indices.now) eq_o ∙ hcd ∙ sym eq_j)
+                            ]
+                        | inr w2 ↦
+                            let lt_cur_j' : p < u32_at known.opt_col.cursor j' =
+                                subst (λ x. p < u32_at known.opt_col.cursor x) (sym eq_j) (omega (lt_cn, w1.cur-is, w2.cur-is, hcur)) in
+                            elim (cj'.2 p p_lo lt_cur_j') [
+                              inl d ↦ inl d
+                            | inr rest ↦ elim rest [
+                                inl li ↦ inr (inl li)
+                              | inr ee ↦ inr (inr (ee.0, (ee.1.0, ee.1.1, omega (ee.1.2, known.jj.is), ee.1.3)))
+                              ]
+                            ]
+                        ]
+                      | inr w1 ↦
+                          let lt_cur_j' : p < u32_at known.opt_col.cursor j' =
+                              subst (λ x. p < u32_at known.opt_col.cursor x) (sym eq_j) (omega (lt_cn, w1.cur-is, hcur)) in
+                          elim (cj'.2 p p_lo lt_cur_j') [
+                            inl d ↦ inl d
+                          | inr rest ↦ elim rest [
+                              inl li ↦ inr (inl li)
+                            | inr ee ↦ inr (inr (ee.0, (ee.1.0, ee.1.1, omega (ee.1.2, known.jj.is), ee.1.3)))
+                            ]
+                          ]
+                      ]
+                  | inr eq_cn ↦
+                      inr (inr (ap (u32_at known.args.col_indices.now) eq_cn ∙ hcv,
+                                (known.opt_col.jj,
+                                 hjj_lo,
+                                 omega (known.jj.is),
+                                 sym hj ∙ sym eq_j)))
+                  ],
+                λ r q hr hne q_lo q_hi hq.
+                  elim hr [
+                    inl r_lt ↦
+                      let prev = cj'.3 r q (inl r_lt) hne q_lo q_hi hq in
+                      let hcur_ge_j' : u32_at known.opt_col.cursor j' ≤ cur_new =
+                          subst (λ x. u32_at known.opt_col.cursor x ≤ cur_new) (sym eq_j) hcur_ge in
+                      (prev.0, prev.1, omega (prev.2, hcur_ge_j', hval_new), prev.3)
+                  | inr eq_lt ↦
+                      let q_cases : (q < known.opt_col.jj) ⊎ (q ≡ known.opt_col.jj) =
+                          omega (eq_lt.1, known.jj.is) in
+                      elim q_cases [
+                        inl q_lt ↦
+                          let prev = cj'.3 r q (inr (eq_lt.0, q_lt)) hne q_lo q_hi hq in
+                          let hcur_ge_j' : u32_at known.opt_col.cursor j' ≤ cur_new =
+                              subst (λ x. u32_at known.opt_col.cursor x ≤ cur_new) (sym eq_j) hcur_ge in
+                          (prev.0, prev.1, omega (prev.2, hcur_ge_j', hval_new), prev.3)
+                      | inr q_eq ↦
+                          (cur_new,
+                           subst (λ x. u32_at known.args.row_offsets.now x ≤ cur_new) (sym eq_j) hcur_lo,
+                           omega (hval_new),
+                           hcv ∙ sym eq_lt.0)
+                      ]
+                  ])
+           | inr ne_j ↦
+               let hval_eq : u32_at known.if-j-i.cursor j' ≡ u32_at known.opt_col.cursor j' =
+                   ap (λ cs. u32_at cs j') cur_eq
+                   ∙ u32_set_ne known.opt_col.cursor known.j.result j' (cur_new + 1) (λ h. ne_j (sym h)) in
+               (omega (cj'.0, hval_eq),
+                omega (cj'.1, hval_eq),
+                λ p p_lo p_lt.
+                  elim (cj'.2 p p_lo (omega (p_lt, hval_eq))) [
+                    inl d ↦ inl d
+                  | inr rest ↦ elim rest [
+                      inl li ↦ inr (inl li)
+                    | inr ee ↦ inr (inr (ee.0, (ee.1.0, ee.1.1, omega (ee.1.2, known.jj.is), ee.1.3)))
+                    ]
+                  ],
+                λ r q hr hne q_lo q_hi hq.
+                  elim hr [
+                    inl r_lt ↦
+                      let prev = cj'.3 r q (inl r_lt) hne q_lo q_hi hq in
+                      (prev.0, prev.1, omega (prev.2, hval_eq), prev.3)
+                  | inr eq_lt ↦
+                      let q_cases : (q < known.opt_col.jj) ⊎ (q ≡ known.opt_col.jj) =
+                          omega (eq_lt.1, known.jj.is) in
+                      elim q_cases [
+                        inl q_lt ↦
+                          let prev = cj'.3 r q (inr (eq_lt.0, q_lt)) hne q_lo q_hi hq in
+                          (prev.0, prev.1, omega (prev.2, hval_eq), prev.3)
+                      | inr q_eq ↦
+                          let hq_col : u32_at known.args.col_indices.now known.opt_col.jj ≡ j' =
+                              sym (ap (u32_at known.args.col_indices.now) q_eq) ∙ hq in
+                          absurd (ne_j (sym hq_col ∙ sym hj))
+                      ]
+                  ])
+           ]
+       | inr way ↦
+           let cur_eq : known.if-j-i.cursor ≡ known.opt_col.cursor = way.cursor-is in
+           let hval_eq : u32_at known.if-j-i.cursor j' ≡ u32_at known.opt_col.cursor j' =
+               ap (λ cs. u32_at cs j') cur_eq in
+           (omega (cj'.0, hval_eq),
+            omega (cj'.1, hval_eq),
+            λ p p_lo p_lt.
+              elim (cj'.2 p p_lo (omega (p_lt, hval_eq))) [
+                inl d ↦ inl d
+              | inr rest ↦ elim rest [
+                  inl li ↦ inr (inl li)
+                | inr ee ↦ inr (inr (ee.0, (ee.1.0, ee.1.1, omega (ee.1.2, known.jj.is), ee.1.3)))
+                ]
+              ],
+            λ r q hr hne q_lo q_hi hq.
+              elim hr [
+                inl r_lt ↦
+                  let prev = cj'.3 r q (inl r_lt) hne q_lo q_hi hq in
+                  (prev.0, prev.1, omega (prev.2, hval_eq), prev.3)
+              | inr eq_lt ↦
+                  let q_cases : (q < known.opt_col.jj) ⊎ (q ≡ known.opt_col.jj) =
+                      omega (eq_lt.1, known.jj.is) in
+                  elim q_cases [
+                    inl q_lt ↦
+                      let prev = cj'.3 r q (inr (eq_lt.0, q_lt)) hne q_lo q_hi hq in
+                      (prev.0, prev.1, omega (prev.2, hval_eq), prev.3)
+                  | inr q_eq ↦
+                      let hq_col : u32_at known.args.col_indices.now known.opt_col.jj ≡ j' =
+                          sym (ap (u32_at known.args.col_indices.now) q_eq) ∙ hq in
+                      absurd (hne (eq_lt.0 ∙ sym way.if-j-i.is ∙ hj ∙ hq_col))
+                  ]
+              ])
+       ])

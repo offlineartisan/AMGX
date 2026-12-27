@@ -1,0 +1,81 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.amgx_opt.crate.given use csr_struct_sym_opt-given, find_col_bsearch-given
+from Rattle.amgx_opt.specs use entry_matched, row_struct_sym, u32_at
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Cursor invariant for every row j < nrows at outer row i and inner index jj:
+--   1. row_offsets[j] <= cursor[j] <= row_offsets[j + 1]
+--   2. Every entry p in [row_offsets[j], cursor[j]) is either diagonal (col[p] == j),
+--      or from a strictly earlier row (col[p] < i),
+--      or from the current row i at an earlier index jj' < jj (col[p] == i ∧ ∃jj' < jj, col[jj'] == j).
+--   3. Every earlier off-diagonal entry (r, j) with r < i already has a matching entry p in [row_offsets[j], cursor[j]).
+abbrev pub cursor_ok : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+cursor_ok row_offsets cols cursor nrows i jj =
+    (j : ℕ) → j < nrows →
+        (u32_at row_offsets j ≤ u32_at cursor j)
+        × (u32_at cursor j ≤ u32_at row_offsets (j + 1))
+        × ((p : ℕ) → u32_at row_offsets j ≤ p → p < u32_at cursor j →
+            (u32_at cols p ≡ j)
+            ⊎ (u32_at cols p < i)
+            ⊎ ((u32_at cols p ≡ i)
+               × ((jj' : ℕ) × (u32_at row_offsets i ≤ jj') × (jj' < jj) × (u32_at cols jj' ≡ j))))
+        × ((r : ℕ) → (q : ℕ) → ((r < i) ⊎ ((r ≡ i) × (q < jj))) → r ≢ j →
+            u32_at row_offsets r ≤ q → q < u32_at row_offsets (r + 1) →
+            u32_at cols q ≡ j →
+            (p : ℕ) × (u32_at row_offsets j ≤ p) × (p < u32_at cursor j) × (u32_at cols p ≡ r))
+
+abbrev pub cursor_row_ok : List ℕ → List ℕ → List ℕ → ℕ → ℕ → Type 0
+cursor_row_ok row_offsets cols cursor nrows i =
+    (j : ℕ) → j < nrows →
+        (u32_at row_offsets j ≤ u32_at cursor j)
+        × (u32_at cursor j ≤ u32_at row_offsets (j + 1))
+        × ((p : ℕ) → u32_at row_offsets j ≤ p → p < u32_at cursor j →
+            (u32_at cols p ≡ j) ⊎ (u32_at cols p < i))
+        × ((r : ℕ) → (q : ℕ) → r < i → r ≢ j →
+            u32_at row_offsets r ≤ q → q < u32_at row_offsets (r + 1) →
+            u32_at cols q ≡ j →
+            (p : ℕ) × (u32_at row_offsets j ≤ p) × (p < u32_at cursor j) × (u32_at cols p ≡ r))
+
+abbrev pub find_col_bsearch {𝓁} : find_col_bsearch-given {𝓁, _}
+find_col_bsearch = record {
+  bsearch = λ now.
+    (now.lo ≤ now.left)
+    × (now.left ≤ now.right)
+    × (now.right ≤ now.hi)
+    × ((k : ℕ) → now.lo ≤ k → k < now.left → u32_at now.col_indices.now k < now.target)
+    × ((k : ℕ) → now.right ≤ k → k < now.hi → now.target < u32_at now.col_indices.now k);
+  bsearch-measure = λ now. now.right - now.left;
+}
+
+abbrev pub csr_struct_sym_opt {𝓁} : csr_struct_sym_opt-given {𝓁, _}
+csr_struct_sym_opt = record {
+  init_cur = λ now.
+    (now.r ≤ now.nrows)
+    × (length now.cursor.old ≡ length now.args.cursor.old)
+    × ((j : ℕ) → j < now.r → u32_at now.cursor.old j ≡ u32_at now.row_offsets.now j);
+  init_cur-measure = λ now. now.nrows - now.r;
+  opt_row = λ now.
+    (now.i ≤ now.nrows)
+    × (length now.cursor.old ≡ length now.args.cursor.old)
+    × ((r : ℕ) → r < now.i → row_struct_sym now.row_offsets.now now.col_indices.now r)
+    × cursor_row_ok now.row_offsets.now now.col_indices.now now.cursor.old now.nrows now.i;
+  opt_row-measure = λ now. now.nrows - now.i;
+  opt_col = λ now.
+    (now.i < now.nrows)
+    × (now.row_start ≡ u32_at now.row_offsets.now now.i)
+    × (now.row_end ≡ u32_at now.row_offsets.now (now.i + 1))
+    × (now.row_start ≤ now.jj)
+    × (now.jj ≤ now.row_end)
+    × (length now.cursor.old ≡ length now.args.cursor.old)
+    × ((r : ℕ) → r < now.i → row_struct_sym now.row_offsets.now now.col_indices.now r)
+    × ((p : ℕ) → now.row_start ≤ p → p < now.jj → entry_matched now.row_offsets.now now.col_indices.now now.i p)
+    × cursor_ok now.row_offsets.now now.col_indices.now now.cursor.old now.nrows now.i now.jj;
+  opt_col-measure = λ now. now.row_end - now.jj;
+}
